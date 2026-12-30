@@ -1,6 +1,6 @@
 /* Command Center phone offline shell — network-first page, cache fallback.
    API calls (api.github.com) are never cached. Bump with CC_VERSION. */
-const CACHE="cc-phone-2026.12.30-phone3";
+const CACHE="cc-phone-2026.12.30-phone4";
 self.addEventListener("install",e=>{
   e.waitUntil(caches.open(CACHE).then(c=>c.addAll(["./","./index.html"])).then(()=>self.skipWaiting()));
 });

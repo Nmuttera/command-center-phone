@@ -1539,6 +1539,28 @@ body[data-view="station"] #station{
   .cb-rings{bottom:calc(62px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}}
 </style>
 
+
+<style id="workout-mode-css">
+#workout-mode{position:fixed;inset:0;background:#000;color:#fff;z-index:9999;overflow-y:auto;display:none;font-family:-apple-system,system-ui,sans-serif;padding:env(safe-area-inset-top) 0 calc(20px + env(safe-area-inset-bottom))}
+#workout-mode.on{display:block}
+.wm-head{position:sticky;top:0;background:#000;display:flex;justify-content:space-between;align-items:center;padding:14px 16px;border-bottom:1px solid #222;z-index:2}
+.wm-head b{font-size:17px}.wm-head span{color:#888;font-size:13px;display:block}
+.wm-x{background:#1c1c1e;color:#fff;border:0;border-radius:99px;padding:8px 14px;font-weight:700}
+.wm-ex{padding:16px;border-bottom:8px solid #111}
+.wm-ex h3{margin:0 0 2px;font-size:19px}.wm-ex p{margin:0 0 10px;color:#999;font-size:14px}
+.wm-tutorial{display:inline-flex;align-items:center;gap:6px;background:#1c1c1e;color:#fff;border:1px solid #333;border-radius:99px;padding:8px 14px;font-size:14px;font-weight:700;cursor:pointer}
+.wm-tutorial[aria-expanded="true"]{background:#fff;color:#000;border-color:#fff}
+.wm-media{margin-top:10px}
+.wm-media:empty{display:none}
+.wm-vid{width:100%;aspect-ratio:9/16;max-height:70vh;border:0;border-radius:12px;background:#000;display:block}
+.wm-cols,.wm-set{display:grid;grid-template-columns:44px 1fr 1fr 64px 48px;gap:8px;align-items:center;margin-top:10px}
+.wm-cols{color:#777;font-size:11px;letter-spacing:.08em;text-align:center}
+.wm-set input{width:100%;box-sizing:border-box;background:#1c1c1e;color:#fff;border:1px solid #333;border-radius:8px;padding:10px 6px;text-align:center;font-size:16px}
+.wm-set .wm-rir{text-align:center;color:#ccc}
+.wm-check{width:44px;height:44px;border-radius:99px;border:2px solid #444;background:#000;color:#000;font-size:20px;font-weight:900}
+.wm-check.done{background:#30d158;border-color:#30d158;color:#000}
+.wm-finish{width:calc(100% - 32px);margin:18px 16px;padding:16px;border:0;border-radius:12px;background:#fff;color:#000;font-size:16px;font-weight:800}
+</style>
 </head>
 <body>
 <header>
@@ -1599,7 +1621,7 @@ body[data-view="station"] #station{
     </div>
     <div class="ccard"><h3>BLOCK 1 · DEC 30 — PLANNED</h3>
       <div class="cprog"><i id="work-prog"></i></div>
-      <div id="exlist"></div>
+      <button class="cbtn2 amber" id="start-work" type="button" style="width:100%;padding:14px;font-size:16px;margin:8px 0">▶ START WORKOUT</button><div id="exlist"></div>
       <button class="cbtn2" id="complete-work" type="button">COMPLETE WORKOUT</button>
       <span id="work-msg"></span>
     </div>
@@ -2341,7 +2363,7 @@ try{setTheme(localStorage.getItem("cc-court-theme")||"retro")}catch(e){setTheme(
    No token/secret is embedded in this public page: the GitHub token
    lives only in this phone's localStorage and goes only to
    api.github.com. Oura authorization is never done in chat. */
-const CC_VERSION="2026.12.30-phone3";
+const CC_VERSION="2026.12.30-phone4";
 const CC_STATE_PATH="courtside/state.json";
 const ccLs=(k,d)=>{try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}};
 const ccLsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
@@ -2736,6 +2758,53 @@ if("serviceWorker" in navigator&&/^https?:$/.test(location.protocol)){
   setTimeout(()=>ccCheckUpdate(true),20000);
 })();
 window.CC={version:CC_VERSION,flushOutbox:ccFlushOutbox,pullCourt:ccPullCourt,pushCourt:ccPushCourt,queueOrder:ccQueueOrder};
+</script>
+<div id="workout-mode" role="dialog" aria-label="Workout"></div>
+<script>
+/* Plain-black TrainHeroic-style workout mode: START WORKOUT -> list,
+   sets x reps/RIR, picture + in-app YouTube Short embed per exercise.
+   Media verified via YouTube oEmbed Dec 30 2026 (embeddable). */
+(function(){
+const MEDIA={
+"Pogo jumps":["eGlyz_4h8yw","8","60–70% effort"],
+"Countermovement jumps":["zWeR8sNZEF8","3","75–80% effort"],
+"Barbell back squat":["gcNh17Ckjgg","5","RIR 4"],
+"Romanian deadlift":["KNjD8bAJLFA","6","RIR 3"],
+"Dumbbell lateral lunge":["7Ym6uzTeMNA","6/side","RIR 3"],
+"Neutral-grip pull-ups":["QcYAACGq9g0","6","RIR 3"],
+"Incline dumbbell press":["Bc_BTtk8J88","6","RIR 3"],
+"Cable Pallof press":["6q2n6pxG7jE","10/side","RIR 3"],
+"Cable face pulls":["0Po47vvj9g4","12","RIR 4"]};
+let openVid=-1;
+let log={};try{log=JSON.parse(localStorage.getItem("cc-workout-log")||"{}")}catch(e){}
+const save=()=>{try{localStorage.setItem("cc-workout-log",JSON.stringify(log))}catch(e){}};
+function render(){
+ const total=CS.ex.reduce((a,e)=>a+e[1],0),done=Object.values(CS.done).reduce((a,b)=>a+b,0);
+ const el=document.getElementById("workout-mode");
+ el.innerHTML=`<div class="wm-head"><div><b>Today's Workout</b><span>${done}/${total} sets · Block 1</span></div><button class="wm-x" id="wm-close">✕ Close</button></div>`+
+ CS.ex.map((e,i)=>{const m=MEDIA[e[0]]||["","—",""];const d=CS.done[i]||0;
+  return `<section class="wm-ex"><h3>${i+1}. ${esc(e[0])}</h3><p>${e[1]} sets × ${m[1]} reps · ${m[2]}</p>
+  <button class="wm-tutorial" data-vid="${i}" aria-expanded="${openVid===i}" aria-controls="wm-media-${i}" aria-label="${openVid===i?"Hide":"Watch"} ${esc(e[0])} tutorial">${openVid===i?"✕ Hide tutorial":"▶ Tutorial"}</button>
+  <div class="wm-media" id="wm-media-${i}">${openVid===i&&m[0]?`<iframe class="wm-vid" src="https://www.youtube-nocookie.com/embed/${m[0]}?autoplay=1&playsinline=1&rel=0" title="${esc(e[0])} form" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>`:""}</div>
+  <div class="wm-cols"><span>SET</span><span>LB</span><span>REPS</span><span>RIR</span><span>✓</span></div>`+
+  Array.from({length:e[1]},(_,k)=>{const key=i+"-"+k,v=log[key]||{};
+   return `<div class="wm-set"><span style="text-align:center;color:#888">${k+1}</span>
+   <input inputmode="decimal" placeholder="—" value="${v.lb||""}" data-log="${key}:lb" aria-label="Weight set ${k+1}">
+   <input inputmode="numeric" placeholder="${String(m[1]).replace(/[^0-9]/g,"")}" value="${v.reps||""}" data-log="${key}:reps" aria-label="Reps set ${k+1}">
+   <span class="wm-rir">${m[2].replace("RIR ","")}</span>
+   <button class="wm-check ${k<d?"done":""}" data-check="${i}:${k}" aria-label="Complete set ${k+1}">✓</button></div>`}).join("")+"</section>"}).join("")+
+ `<button class="wm-finish" id="wm-finish">Finish Workout</button>`;
+ el.querySelector("#wm-close").onclick=()=>{openVid=-1;el.classList.remove("on");renderEx()};
+ el.querySelector("#wm-finish").onclick=()=>{openVid=-1;el.classList.remove("on");renderEx();document.getElementById("complete-work").click()};
+ el.querySelectorAll("[data-vid]").forEach(b=>b.onclick=()=>{const i=+b.dataset.vid,st=el.scrollTop;
+  openVid=openVid===i?-1:i;render();el.scrollTop=st});
+ el.querySelectorAll("[data-log]").forEach(inp=>inp.oninput=()=>{const[key,f]=inp.dataset.log.split(":");log[key]={...(log[key]||{}),[f]:inp.value};save()});
+ el.querySelectorAll("[data-check]").forEach(b=>b.onclick=()=>{const[i,k]=b.dataset.check.split(":").map(Number);
+  CS.done[i]=(CS.done[i]||0)>k?k:k+1;render()});
+}
+const btn=document.getElementById("start-work");
+if(btn)btn.onclick=()=>{openVid=-1;render();document.getElementById("workout-mode").classList.add("on");document.getElementById("workout-mode").scrollTop=0};
+})();
 </script>
 </body>
 </html>
