@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="ULTRON">
 <meta name="theme-color" content="#020604">
-<meta name="cc-version" content="2026.12.30-phone2">
+<meta name="cc-version" content="2026.12.30-phone3">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><circle cx=%2250%22 cy=%2250%22 r=%2246%22 fill=%22%23000%22 stroke=%22%23ff2a1e%22 stroke-width=%226%22/><circle cx=%2250%22 cy=%2250%22 r=%2216%22 fill=%22%23ff2a1e%22/></svg>">
 <title>Command Center</title>
 <style>
@@ -1622,6 +1622,16 @@ body[data-view="station"] #station{
       <button class="cbtn2 amber" id="plan-gen" type="button">GENERATE PROPOSAL</button>
       <div id="plan-out"></div>
     </div>
+    <div class="ccard" id="week-card"><h3>🏐 COACH — WEEK BY WEEK (ADAPTABLE)</h3>
+      <div class="crow"><span id="week-status">Block 1 · Week 1 — re-entry<small>Adapts to readiness, completed sets, volleyball and tournament timing</small></span></div>
+      <div id="week-out"></div>
+      <button class="cbtn2" id="week-prev" type="button">◀ WEEK</button>
+      <button class="cbtn2" id="week-next" type="button">WEEK ▶</button>
+      <button class="cbtn2 amber" id="week-gen" type="button">GENERATE / ADAPT WEEK</button>
+      <button class="cbtn2 done" id="week-approve" type="button">APPROVE + SYNC WEEK</button>
+      <span id="week-msg"></span>
+      <p><small>COACH rules: readiness ≤3/10 scales loads −20% and keeps jumps low · ≥8/10 progresses +2.5–5 lb · every 4th week deloads volume −40% · tournament ≤5 days out tapers. Nothing is approved until you tap approve; approved weeks sync to Zeta for COACH.</small></p>
+    </div>
     <div class="ccard cyan"><h3>VOLLEYBALL</h3>
       <div id="vball-list"></div>
       <input class="cinput" id="vball-input" placeholder="Add event — e.g. Sat CBVA tournament">
@@ -2197,7 +2207,7 @@ $("vt-courtside").addEventListener("click",()=>setView("courtside"));
 /* COURTSIDE tab: Today/Plan/Focus/Hub. State syncs via private Zeta
    courtside/state.json + COACH/GROCER relay (deploy script below). */
 const CS={ex:[["Pogo jumps", 2], ["Countermovement jumps", 2], ["Barbell back squat", 3], ["Romanian deadlift", 2], ["Dumbbell lateral lunge", 2], ["Neutral-grip pull-ups", 2], ["Incline dumbbell press", 2], ["Cable Pallof press", 2], ["Cable face pulls", 2]],
- done:{},tasks:[],meals:[],groc:[],readiness:null,loc:null,oura:null,ouraAuth:false,cal:{surplus:300,burn:null,burnSource:null,target:null,goalWeightLb:205,weightLb:null},supp:[["Creatine",0],["Vitamin D",0],["Omega-3",0]],vball:[],hist:0};
+ done:{},tasks:[],meals:[],groc:[],readiness:null,loc:null,oura:null,ouraAuth:false,cal:{surplus:300,burn:null,burnSource:null,target:null,goalWeightLb:205,weightLb:null},week:{n:1,proposal:null,approved:null},supp:[["Creatine",0],["Vitamin D",0],["Omega-3",0]],vball:[],hist:0};
 const csEl=(id)=>document.getElementById(id);
 document.querySelectorAll("[data-ctab]").forEach(b=>b.addEventListener("click",()=>{
   document.querySelectorAll("[data-ctab]").forEach(x=>x.classList.toggle("on",x===b));
@@ -2331,7 +2341,7 @@ try{setTheme(localStorage.getItem("cc-court-theme")||"retro")}catch(e){setTheme(
    No token/secret is embedded in this public page: the GitHub token
    lives only in this phone's localStorage and goes only to
    api.github.com. Oura authorization is never done in chat. */
-const CC_VERSION="2026.12.30-phone2";
+const CC_VERSION="2026.12.30-phone3";
 const CC_STATE_PATH="courtside/state.json";
 const ccLs=(k,d)=>{try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}};
 const ccLsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
@@ -2381,7 +2391,7 @@ async function ccFlushOutbox(){
 let ccSyncReady=false,ccBaseAt=null,ccLocalAt=null,ccDirty=false,ccLastSnap="",ccPushTimer=null,ccLastPull=0,ccPulling=false;
 function ccCourtData(){return{ex:CS.ex,done:CS.done,tasks:CS.tasks,meals:CS.meals,groc:CS.groc,
   supp:CS.supp,vball:CS.vball,hist:CS.hist,readiness:CS.readiness??null,loc:CS.loc||null,
-  oura:CS.oura||null,ouraAuth:!!CS.ouraAuth,cal:CS.cal||null,theme:(()=>{try{return localStorage.getItem("cc-court-theme")||"retro"}catch(e){return"retro"}})()}}
+  oura:CS.oura||null,ouraAuth:!!CS.ouraAuth,cal:CS.cal||null,week:CS.week||null,theme:(()=>{try{return localStorage.getItem("cc-court-theme")||"retro"}catch(e){return"retro"}})()}}
 function ccSnap(){return JSON.stringify(ccCourtData())}
 function ccSyncLabel(s){const el=document.getElementById("court-sync");if(el)el.textContent=s}
 function ccSaveCourtCache(){ccLsSet("cc-courtside-cache-v1",{updatedAt:ccLocalAt,dirty:ccDirty,data:ccCourtData()})}
@@ -2390,11 +2400,11 @@ function ccApplyCourt(d){
   if(Array.isArray(d.ex)&&d.ex.length)CS.ex=d.ex;
   for(const k of ["done","tasks","meals","groc","supp","vball"])if(d[k]!=null)CS[k]=d[k];
   if(typeof d.hist==="number")CS.hist=d.hist;
-  CS.readiness=d.readiness??null;CS.loc=d.loc||null;CS.oura=d.oura||null;CS.ouraAuth=!!d.ouraAuth;if(d.cal)CS.cal={surplus:300,burn:null,burnSource:null,target:null,goalWeightLb:205,weightLb:null,...d.cal};
+  CS.readiness=d.readiness??null;CS.loc=d.loc||null;CS.oura=d.oura||null;CS.ouraAuth=!!d.ouraAuth;if(d.week)CS.week={n:1,proposal:null,approved:null,...d.week};if(d.cal)CS.cal={surplus:300,burn:null,burnSource:null,target:null,goalWeightLb:205,weightLb:null,...d.cal};
   if(CS.readiness!=null){csEl("ready").value=CS.readiness;csEl("ready-val").textContent=CS.readiness;csEl("cs-ready").textContent=CS.readiness+"/10"}
   if(CS.loc)csEl("loc").value=CS.loc;
   if(CS.hist>0)csEl("hist-line").textContent=CS.hist+" completed workout"+(CS.hist>1?"s":"")+" (synced)";
-  renderEx();renderTasks();renderMeals();renderGroc();renderSupp();renderVball();ccRenderOura();ccRenderCalories();
+  renderEx();renderTasks();renderMeals();renderGroc();renderSupp();renderVball();ccRenderOura();ccRenderCalories();ccRenderWeek();
   ccLastSnap=ccSnap();
 }
 /* Zeta courtside/state.json is schemaVersion 2 (seeded Dec 30: athlete,
@@ -2494,6 +2504,10 @@ async function ccPushCourt(){
       courtsidePhone:ccCourtData(),
       oura:{...(st.oura||{authorized:false,source:"manual",lastSyncAt:null,records:[]})}};
     if(CS.oura&&CS.oura.source==="manual")state.oura.manualLatest=CS.oura;
+    if(CS.week&&CS.week.approved){
+      const entry={id:"phone-week-"+CS.week.approved.n,source:"command-center-phone",...CS.week.approved};
+      state.plans=[...((st.plans||[]).filter(x=>x.id!==entry.id)),entry];
+    }
     const calTarget=ccCalTarget();
     state.athlete={...(st.athlete||{}),goalWeightLb:(CS.cal&&CS.cal.goalWeightLb)||205};
     state.nutrition={...(st.nutrition||{}),targets:{...((st.nutrition&&st.nutrition.targets)||{}),
@@ -2566,6 +2580,70 @@ function ccRenderCalories(){
       burnSource:burnV===""?(CS.cal&&CS.cal.burnSource)||null:"manual"};
     ccRenderCalories();m.textContent=" ✅ Saved — GROCER target syncing to Zeta.";
   });})();
+/* ---- COACH week-by-week adaptable planner ---- */
+function ccWeekPlan(n){
+  const daysEl=document.getElementById("plan-days");
+  const liftDays=daysEl?+daysEl.value||3:3;
+  const tourneyEl=document.getElementById("plan-tourney");
+  const tourney=tourneyEl?+tourneyEl.value||0:0;
+  const readiness=CS.readiness??7;
+  const totalSets=CS.ex.reduce((a,e)=>a+e[1],0);
+  const doneSets=Object.values(CS.done).reduce((a,b)=>a+b,0);
+  const completion=totalSets?doneSets/totalSets:0;
+  const deload=n%4===0, taper=tourney>0&&tourney<=5;
+  const focus=taper?"Tournament taper":deload?"Deload / absorb":
+    n===1?"Re-entry — groove technique":n===2?"Build — add load where clean":
+    n===3?"Build+ — heaviest week of block":"Progress — beat last week by a little";
+  let load="standard loads";
+  if(readiness<=3)load="loads −20%, jumps low, stop sets early";
+  else if(readiness>=8)load="progress +2.5–5 lb on clean top sets";
+  if(deload)load+=", volume −40%";
+  if(taper)load+=", volume −40%, keep speed, no new soreness";
+  if(n>1&&completion<0.6)load+=", repeat last week's loads (completion was low)";
+  const templates=[["Lift A — squat + press","Pogo/CMJ, squat, incline press, pull-ups"],
+    ["Beach / skills","Sand movement, serve-receive, approach jumps (low volume)"],
+    ["Lift B — hinge + single-leg","CMJ, RDL, lateral lunge, Pallof, face pulls"],
+    ["Recovery","Walk, mobility, shake + surplus calories"],
+    ["Lift C — power primer","Jumps, squat (light/fast), press, pull-ups"],
+    ["Tournament / play","Compete; fuel to burn + surplus after"],
+    ["Rest + shake","Full rest, hit calorie target"]];
+  const liftIdx=[0,2,4].slice(0,Math.max(2,Math.min(3,liftDays)));
+  if(liftDays>=4)liftIdx.push(0);
+  const sessions=templates.map((s,i)=>({day:["Mon","Tue","Wed","Thu","Fri","Sat","Sun"][i],
+    title:liftIdx.includes(i)&&i!==1?s[0]:(i===1||i===5||i===3||i===6?s[0]:"Recovery / skills"),
+    detail:s[1]}));
+  return{n,focus,load,readiness,completion:Math.round(completion*100),tourney:tourney||null,
+    deload,taper,sessions,generatedAt:new Date().toISOString()};
+}
+function ccRenderWeek(){
+  const el=document.getElementById("week-status");if(!el)return;
+  if(!CS.week)CS.week={n:1,proposal:null,approved:null};
+  const w=CS.week,plan=w.proposal;
+  el.innerHTML=esc("Block 1 · Week "+w.n+(plan?" — "+plan.focus:""))
+    +"<small>"+esc(w.approved&&w.approved.n===w.n?"Approved + synced for COACH":
+      plan?"Proposal ready — approve to sync":"Tap GENERATE / ADAPT WEEK")+"</small>";
+  const out=document.getElementById("week-out");
+  out.innerHTML=plan?('<div class="crow"><span><b>Load rule:</b> '+esc(plan.load)
+    +'<small>Readiness '+esc(plan.readiness)+'/10 · sets done '+esc(plan.completion)+'%'
+    +(plan.tourney?' · tournament in '+esc(plan.tourney)+'d':'')+'</small></span></div>'
+    +plan.sessions.map(s=>'<div class="crow"><span><b>'+esc(s.day)+'</b> '+esc(s.title)
+      +'<small>'+esc(s.detail)+'</small></span></div>').join("")):"";
+}
+(function(){
+  const gen=document.getElementById("week-gen");if(!gen)return;
+  const msg=()=>document.getElementById("week-msg");
+  gen.addEventListener("click",()=>{CS.week.proposal=ccWeekPlan(CS.week.n);ccRenderWeek();
+    msg().textContent=" Adapted to readiness/completion/tournament — approve to sync."});
+  document.getElementById("week-prev").addEventListener("click",()=>{
+    CS.week.n=Math.max(1,CS.week.n-1);CS.week.proposal=ccWeekPlan(CS.week.n);ccRenderWeek()});
+  document.getElementById("week-next").addEventListener("click",()=>{
+    CS.week.n=Math.min(12,CS.week.n+1);CS.week.proposal=ccWeekPlan(CS.week.n);ccRenderWeek()});
+  document.getElementById("week-approve").addEventListener("click",()=>{
+    if(!CS.week.proposal)CS.week.proposal=ccWeekPlan(CS.week.n);
+    CS.week.approved={...CS.week.proposal,approvedAt:new Date().toISOString()};
+    ccRenderWeek();msg().textContent=" ✅ Week "+CS.week.n+" approved — syncing to COACH via Zeta.";
+  });
+})();
 async function ccOuraConnect(){
   const msg=document.getElementById("oura-msg"),btn=document.getElementById("oura-connect");
   const text="Connect my Oura for Courtside: set up authorization through the secure vault/connect flow (never ask me for my Oura password or client secret in chat, and do not put any secret in the public phone page). Once I authorize, sync readiness, sleep, HRV and daily burn/activity calories (total + active) into private Zeta courtside/state.json (oura.records, oura.authorized=true, merge-preserving — do not replace the schema-v2 state) so the phone Courtside Hub shows them and GROCER can target burn + surplus for gaining to 205 lb, and tell me in Chat exactly what tap you need from me.";
@@ -2652,7 +2730,7 @@ if("serviceWorker" in navigator&&/^https?:$/.test(location.protocol)){
   const court=ccLs("cc-courtside-cache-v1",null);
   if(court&&court.data){ccLocalAt=court.updatedAt||null;ccDirty=!!court.dirty;ccApplyCourt(court.data)}
   else ccLastSnap=ccSnap();
-  ccRenderOura();ccRenderCalories();
+  ccRenderOura();ccRenderCalories();ccRenderWeek();
   if(ccOutbox().length&&!S){S={orders:{latest:[]},results:{latest:[]}};renderChat()}
   ccFlushOutbox();ccPullCourt(true);
   setTimeout(()=>ccCheckUpdate(true),20000);
