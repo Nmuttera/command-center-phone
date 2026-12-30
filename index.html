@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="ULTRON">
 <meta name="theme-color" content="#020604">
-<meta name="cc-version" content="2026.12.30-phone1">
+<meta name="cc-version" content="2026.12.30-phone2">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><circle cx=%2250%22 cy=%2250%22 r=%2246%22 fill=%22%23000%22 stroke=%22%23ff2a1e%22 stroke-width=%226%22/><circle cx=%2250%22 cy=%2250%22 r=%2216%22 fill=%22%23ff2a1e%22/></svg>">
 <title>Command Center</title>
 <style>
@@ -1657,6 +1657,20 @@ body[data-view="station"] #station{
       <button class="cbtn2" id="meal-add" type="button">PLAN MEAL</button>
       <div id="meal-list"></div>
     </div>
+    <div class="ccard amber" id="cal-card"><h3>🔥 GAIN WEIGHT — GROCER CALORIES</h3>
+      <div class="crow"><span id="cal-status">Goal 205 lb · target = Oura burn + surplus<small>Connect Oura or enter burn manually</small></span><b id="cal-left">—</b></div>
+      <div class="cprog"><i id="cal-prog"></i></div>
+      <div class="crow"><span id="cal-planned">Planned 0 kcal · Ate 0 kcal</span></div>
+      <label>Surplus over burn (kcal/day)</label>
+      <input class="cinput" id="cal-surplus" type="number" min="0" max="1000" step="50" value="300">
+      <label>Manual burn fallback — total kcal burned today (Oura activity)</label>
+      <input class="cinput" id="cal-burn" type="number" min="0" max="8000" placeholder="e.g. 2800">
+      <label>Goal weight (lb)</label>
+      <input class="cinput" id="cal-goal-weight" type="number" min="80" max="400" value="205">
+      <button class="cbtn2 amber" id="cal-save" type="button">SAVE CALORIE GOAL</button>
+      <span id="cal-msg"></span>
+      <p><small>GROCER plans meals to hit burn + surplus; mark meals ATE above and this tracks planned vs ate vs remaining. Purchases still need your approval.</small></p>
+    </div>
     <div class="ccard cyan"><h3>GROCERY LIST</h3>
       <div id="groc-list"></div>
       <input class="cinput" id="groc-input" placeholder="Add grocery item">
@@ -2183,7 +2197,7 @@ $("vt-courtside").addEventListener("click",()=>setView("courtside"));
 /* COURTSIDE tab: Today/Plan/Focus/Hub. State syncs via private Zeta
    courtside/state.json + COACH/GROCER relay (deploy script below). */
 const CS={ex:[["Pogo jumps", 2], ["Countermovement jumps", 2], ["Barbell back squat", 3], ["Romanian deadlift", 2], ["Dumbbell lateral lunge", 2], ["Neutral-grip pull-ups", 2], ["Incline dumbbell press", 2], ["Cable Pallof press", 2], ["Cable face pulls", 2]],
- done:{},tasks:[],meals:[],groc:[],readiness:null,loc:null,oura:null,ouraAuth:false,supp:[["Creatine",0],["Vitamin D",0],["Omega-3",0]],vball:[],hist:0};
+ done:{},tasks:[],meals:[],groc:[],readiness:null,loc:null,oura:null,ouraAuth:false,cal:{surplus:300,burn:null,burnSource:null,target:null,goalWeightLb:205,weightLb:null},supp:[["Creatine",0],["Vitamin D",0],["Omega-3",0]],vball:[],hist:0};
 const csEl=(id)=>document.getElementById(id);
 document.querySelectorAll("[data-ctab]").forEach(b=>b.addEventListener("click",()=>{
   document.querySelectorAll("[data-ctab]").forEach(x=>x.classList.toggle("on",x===b));
@@ -2247,7 +2261,7 @@ csEl("oura-add").addEventListener("click",()=>{csEl("oura-out").innerHTML=
 function renderMeals(){const ate=CS.meals.filter(m=>m.ate).length;
   csEl("meal-line").textContent=CS.meals.length+" planned · "+ate+" ate";
   csEl("meal-pct").textContent=CS.meals.length?Math.round(ate/CS.meals.length*100)+"%":"—";
-  renderList("meal-list",CS.meals,(m,i)=>`<div class="crow"><span>${esc(m.t)}<small>${m.kcal?m.kcal+" kcal":"kcal unknown"}</small></span>
+  if(typeof ccRenderCalories==="function")ccRenderCalories();renderList("meal-list",CS.meals,(m,i)=>`<div class="crow"><span>${esc(m.t)}<small>${m.kcal?m.kcal+" kcal":"kcal unknown"}</small></span>
     <button class="cbtn2 ${m.ate?"done":""}" data-meal="${i}" type="button">${m.ate?"ATE ✓":"ATE?"}</button></div>`);
   csEl("meal-list").querySelectorAll("[data-meal]").forEach(b=>b.addEventListener("click",()=>{CS.meals[+b.dataset.meal].ate=!CS.meals[+b.dataset.meal].ate;renderMeals()}))}
 renderMeals();
@@ -2317,7 +2331,7 @@ try{setTheme(localStorage.getItem("cc-court-theme")||"retro")}catch(e){setTheme(
    No token/secret is embedded in this public page: the GitHub token
    lives only in this phone's localStorage and goes only to
    api.github.com. Oura authorization is never done in chat. */
-const CC_VERSION="2026.12.30-phone1";
+const CC_VERSION="2026.12.30-phone2";
 const CC_STATE_PATH="courtside/state.json";
 const ccLs=(k,d)=>{try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}};
 const ccLsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
@@ -2367,7 +2381,7 @@ async function ccFlushOutbox(){
 let ccSyncReady=false,ccBaseAt=null,ccLocalAt=null,ccDirty=false,ccLastSnap="",ccPushTimer=null,ccLastPull=0,ccPulling=false;
 function ccCourtData(){return{ex:CS.ex,done:CS.done,tasks:CS.tasks,meals:CS.meals,groc:CS.groc,
   supp:CS.supp,vball:CS.vball,hist:CS.hist,readiness:CS.readiness??null,loc:CS.loc||null,
-  oura:CS.oura||null,ouraAuth:!!CS.ouraAuth,theme:(()=>{try{return localStorage.getItem("cc-court-theme")||"retro"}catch(e){return"retro"}})()}}
+  oura:CS.oura||null,ouraAuth:!!CS.ouraAuth,cal:CS.cal||null,theme:(()=>{try{return localStorage.getItem("cc-court-theme")||"retro"}catch(e){return"retro"}})()}}
 function ccSnap(){return JSON.stringify(ccCourtData())}
 function ccSyncLabel(s){const el=document.getElementById("court-sync");if(el)el.textContent=s}
 function ccSaveCourtCache(){ccLsSet("cc-courtside-cache-v1",{updatedAt:ccLocalAt,dirty:ccDirty,data:ccCourtData()})}
@@ -2376,11 +2390,11 @@ function ccApplyCourt(d){
   if(Array.isArray(d.ex)&&d.ex.length)CS.ex=d.ex;
   for(const k of ["done","tasks","meals","groc","supp","vball"])if(d[k]!=null)CS[k]=d[k];
   if(typeof d.hist==="number")CS.hist=d.hist;
-  CS.readiness=d.readiness??null;CS.loc=d.loc||null;CS.oura=d.oura||null;CS.ouraAuth=!!d.ouraAuth;
+  CS.readiness=d.readiness??null;CS.loc=d.loc||null;CS.oura=d.oura||null;CS.ouraAuth=!!d.ouraAuth;if(d.cal)CS.cal={surplus:300,burn:null,burnSource:null,target:null,goalWeightLb:205,weightLb:null,...d.cal};
   if(CS.readiness!=null){csEl("ready").value=CS.readiness;csEl("ready-val").textContent=CS.readiness;csEl("cs-ready").textContent=CS.readiness+"/10"}
   if(CS.loc)csEl("loc").value=CS.loc;
   if(CS.hist>0)csEl("hist-line").textContent=CS.hist+" completed workout"+(CS.hist>1?"s":"")+" (synced)";
-  renderEx();renderTasks();renderMeals();renderGroc();renderSupp();renderVball();ccRenderOura();
+  renderEx();renderTasks();renderMeals();renderGroc();renderSupp();renderVball();ccRenderOura();ccRenderCalories();
   ccLastSnap=ccSnap();
 }
 /* Zeta courtside/state.json is schemaVersion 2 (seeded Dec 30: athlete,
@@ -2406,12 +2420,22 @@ function ccDeriveCourt(st){
     if(sess.readiness!=null)d.readiness=sess.readiness;
   }
   d.hist=sessions.filter(s=>s.completedAt||s.status==="completed").length;
+  d.cal={surplus:300,burn:null,burnSource:null,target:null,goalWeightLb:205,weightLb:null,...(d.cal||{})};
+  if(st.athlete){if(st.athlete.weightLb)d.cal.weightLb=st.athlete.weightLb;
+    if(st.athlete.goalWeightLb)d.cal.goalWeightLb=st.athlete.goalWeightLb}
+  const nt=(st.nutrition&&st.nutrition.targets)||{};
+  if(nt.calories)d.cal.target=nt.calories;
+  if(nt.surplusKcal!=null)d.cal.surplus=nt.surplusKcal;
+  if(nt.goalWeightLb)d.cal.goalWeightLb=nt.goalWeightLb;
   const o=st.oura||{};
   d.ouraAuth=!!o.authorized;
   const rec=Array.isArray(o.records)&&o.records.length?o.records[o.records.length-1]:null;
   if(rec)d.oura={readiness:rec.readiness??rec.score??null,
     sleepH:rec.sleepH??rec.sleepHours??rec.sleep??null,
-    hrv:rec.hrv??rec.hrvMs??null,at:rec.at||rec.date||o.lastSyncAt||null,source:"oura"};
+    hrv:rec.hrv??rec.hrvMs??null,at:rec.at||rec.date||o.lastSyncAt||null,source:"oura",
+    burnKcal:rec.burnKcal??rec.totalCalories??rec.total_calories??rec.calories??null,
+    activeKcal:rec.activeKcal??rec.activeCalories??rec.active_calories??null};
+  if(d.oura&&d.oura.burnKcal){d.cal.burn=d.oura.burnKcal;d.cal.burnSource="oura"}
   else if(o.manualLatest)d.oura=o.manualLatest;
   else d.oura=null;
   return d;
@@ -2470,6 +2494,11 @@ async function ccPushCourt(){
       courtsidePhone:ccCourtData(),
       oura:{...(st.oura||{authorized:false,source:"manual",lastSyncAt:null,records:[]})}};
     if(CS.oura&&CS.oura.source==="manual")state.oura.manualLatest=CS.oura;
+    const calTarget=ccCalTarget();
+    state.athlete={...(st.athlete||{}),goalWeightLb:(CS.cal&&CS.cal.goalWeightLb)||205};
+    state.nutrition={...(st.nutrition||{}),targets:{...((st.nutrition&&st.nutrition.targets)||{}),
+      ...(calTarget?{calories:calTarget}:{}),goal:"gain weight",
+      surplusKcal:(CS.cal&&CS.cal.surplus)??300,goalWeightLb:(CS.cal&&CS.cal.goalWeightLb)||205}};
     await ccPutState(state,remote?remote.sha:null);
     ccBaseAt=ccStateKey(state);ccDirty=false;ccSaveCourtCache();ccSyncLabel("SYNCED · ZETA");
   }catch(e){ccSyncLabel("SYNC PENDING — WILL RETRY")}
@@ -2493,13 +2522,53 @@ function ccRenderOura(){
     if(o.readiness!=null)bits.push("Readiness "+o.readiness);
     if(o.sleepH!=null)bits.push("Sleep "+o.sleepH+"h");
     if(o.hrv!=null)bits.push("HRV "+o.hrv+"ms");
+    if(o.burnKcal!=null)bits.push("Burn "+o.burnKcal+" kcal");
     el.innerHTML=esc(bits.join(" · "))+"<small>"+esc((o.source==="oura"?"Synced from Oura":"Manual log")+(o.at?" · "+when(o.at):""))+"</small>";
   }else if(CS.ouraAuth)el.innerHTML='Oura authorized — waiting for first sync<small>Tap SYNC NOW, or log manually below</small>';
   else el.innerHTML='Not connected — manual log works now<small>Syncs readiness, sleep and HRV here once authorized</small>';
 }
+/* ---- GROCER calories: gain to 205 lb, target = burn + surplus ---- */
+function ccCalTarget(){
+  const cal=CS.cal||{};const burn=(CS.oura&&CS.oura.burnKcal)||cal.burn||null;
+  if(burn)return Math.round(burn+(cal.surplus??300));
+  return cal.target||null;
+}
+function ccRenderCalories(){
+  const el=document.getElementById("cal-status");if(!el)return;
+  const cal=CS.cal||(CS.cal={surplus:300,burn:null,goalWeightLb:205});
+  const burn=(CS.oura&&CS.oura.burnKcal)||cal.burn||null;
+  const burnSrc=(CS.oura&&CS.oura.burnKcal)?"Oura burn":cal.burn?"manual burn":null;
+  const target=ccCalTarget();
+  const planned=CS.meals.reduce((a,m)=>a+(m.kcal||0),0);
+  const ate=CS.meals.filter(m=>m.ate).reduce((a,m)=>a+(m.kcal||0),0);
+  const goal=cal.goalWeightLb||205;
+  const wt=cal.weightLb?cal.weightLb+" → "+goal+" lb (+"+(goal-cal.weightLb)+")":"Goal "+goal+" lb";
+  el.innerHTML=esc(wt+" · "+(target&&burn?("target "+target+" kcal = "+burn+" "+burnSrc+" + "+(cal.surplus??300)+" surplus")
+    :target?("target "+target+" kcal"):"target = Oura burn + "+(cal.surplus??300)+" surplus"))
+    +"<small>"+esc(target?"GROCER: plan meals to the target, mark ATE as you eat":"Connect Oura or enter today's burn below")+"</small>";
+  document.getElementById("cal-left").textContent=target?Math.max(0,target-ate)+" left":"—";
+  document.getElementById("cal-planned").textContent="Planned "+planned+" kcal · Ate "+ate+" kcal"+(target?" · "+Math.round(ate/target*100)+"% of target":"");
+  document.getElementById("cal-prog").style.width=(target?Math.min(100,ate/target*100):0)+"%";
+  const s=document.getElementById("cal-surplus");if(s&&document.activeElement!==s)s.value=cal.surplus??300;
+  const g=document.getElementById("cal-goal-weight");if(g&&document.activeElement!==g)g.value=goal;
+  const b=document.getElementById("cal-burn");if(b&&document.activeElement!==b&&cal.burn)b.value=cal.burn;
+}
+(function(){const btn=document.getElementById("cal-save");if(!btn)return;
+  btn.addEventListener("click",()=>{
+    const surplus=+document.getElementById("cal-surplus").value;
+    const burnV=document.getElementById("cal-burn").value.trim();
+    const goal=+document.getElementById("cal-goal-weight").value;
+    const m=document.getElementById("cal-msg");
+    if(!(surplus>=0&&surplus<=1000)||!(goal>=80&&goal<=400)||(burnV!==""&&!(+burnV>0&&+burnV<=8000))){
+      m.textContent=" Check: surplus 0–1000, burn 1–8000, goal 80–400 lb.";return}
+    CS.cal={...(CS.cal||{}),surplus,goalWeightLb:goal,
+      burn:burnV===""?(CS.cal&&CS.cal.burn)||null:+burnV,
+      burnSource:burnV===""?(CS.cal&&CS.cal.burnSource)||null:"manual"};
+    ccRenderCalories();m.textContent=" ✅ Saved — GROCER target syncing to Zeta.";
+  });})();
 async function ccOuraConnect(){
   const msg=document.getElementById("oura-msg"),btn=document.getElementById("oura-connect");
-  const text="Connect my Oura for Courtside: set up authorization through the secure vault/connect flow (never ask me for my Oura password or client secret in chat, and do not put any secret in the public phone page). Once I authorize, sync readiness, sleep and HRV into private Zeta courtside/state.json (oura.records, oura.authorized=true, merge-preserving — do not replace the schema-v2 state) so the phone Courtside Hub shows them, and tell me in Chat exactly what tap you need from me.";
+  const text="Connect my Oura for Courtside: set up authorization through the secure vault/connect flow (never ask me for my Oura password or client secret in chat, and do not put any secret in the public phone page). Once I authorize, sync readiness, sleep, HRV and daily burn/activity calories (total + active) into private Zeta courtside/state.json (oura.records, oura.authorized=true, merge-preserving — do not replace the schema-v2 state) so the phone Courtside Hub shows them and GROCER can target burn + surplus for gaining to 205 lb, and tell me in Chat exactly what tap you need from me.";
   if(!ghToken()){ccQueueOrder(text,"coach",[]);showToken("Oura connect order queued. Paste token to send it.");return}
   btn.disabled=true;msg.textContent=" Sending to COACH…";
   try{
@@ -2583,7 +2652,7 @@ if("serviceWorker" in navigator&&/^https?:$/.test(location.protocol)){
   const court=ccLs("cc-courtside-cache-v1",null);
   if(court&&court.data){ccLocalAt=court.updatedAt||null;ccDirty=!!court.dirty;ccApplyCourt(court.data)}
   else ccLastSnap=ccSnap();
-  ccRenderOura();
+  ccRenderOura();ccRenderCalories();
   if(ccOutbox().length&&!S){S={orders:{latest:[]},results:{latest:[]}};renderChat()}
   ccFlushOutbox();ccPullCourt(true);
   setTimeout(()=>ccCheckUpdate(true),20000);
